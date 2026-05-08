@@ -11,7 +11,7 @@ const APP_ID = required("GITHUB_APP_ID");
 const PRIVATE_KEY = loadPrivateKey();
 const TARGET = parseTarget();
 const CLIENT_ID = process.env.GITHUB_CLIENT_ID;
-const UPSTREAM_URL = process.env.UPSTREAM_URL ?? "https://api.github.com";
+const UPSTREAM_URL = process.env.UPSTREAM_URL ?? "https://api.githubcopilot.com/mcp/";
 const PORT = Number(process.env.PORT ?? 3000);
 
 const creds: AppCredentials = {
@@ -50,8 +50,6 @@ app.all("*", async (c) => {
 
   const headers = new Headers(c.req.raw.headers);
   headers.set("Authorization", `Bearer ${token}`);
-  headers.set("Accept", headers.get("Accept") ?? "application/vnd.github+json");
-  headers.set("X-GitHub-Api-Version", "2022-11-28");
   headers.delete("host");
   headers.delete("content-length");
 
