@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { timingSafeEqual } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import {
@@ -12,7 +13,10 @@ const PRIVATE_KEY = loadPrivateKey();
 const TARGET = parseTarget();
 const CLIENT_ID = process.env.GITHUB_CLIENT_ID;
 const UPSTREAM_URL = process.env.UPSTREAM_URL ?? "https://api.githubcopilot.com/mcp/";
+const HOST = process.env.HOST ?? "127.0.0.1";
 const PORT = Number(process.env.PORT ?? 3000);
+const API_KEY = process.env.API_KEY;
+const API_KEY_HEADER = (process.env.API_KEY_HEADER ?? "x-api-key").toLowerCase();
 
 const creds: AppCredentials = {
   appId: APP_ID,
@@ -22,6 +26,20 @@ const creds: AppCredentials = {
 const app = new Hono();
 
 app.get("/healthz", (c) => c.text("ok"));
+
+if (API_KEY) {
+  const expected = Buffer.from(API_KEY);
+  app.use("*", async (c, next) => {
+    if (c.req.path === "/healthz") return next();
+    const provided = c.req.header(API_KEY_HEADER);
+    if (!provided) return c.json({ error: "missing api key" }, 401);
+    const got = Buffer.from(provided);
+    if (got.length !== expected.length || !timingSafeEqual(got, expected)) {
+      return c.json({ error: "invalid api key" }, 401);
+    }
+    return next();
+  });
+}
 
 app.get("/token", async (c) => {
   try {
@@ -52,6 +70,7 @@ app.all("*", async (c) => {
   headers.set("Authorization", `Bearer ${token}`);
   headers.delete("host");
   headers.delete("content-length");
+  if (API_KEY) headers.delete(API_KEY_HEADER);
 
   const init: RequestInit & { duplex?: "half" } = {
     method: c.req.method,
@@ -154,12 +173,20 @@ function describeTarget(t: Target): string {
   }
 }
 
-serve({ fetch: app.fetch, port: PORT }, (info) => {
+serve({ fetch: app.fetch, hostname: HOST, port: PORT }, (info) => {
   console.log(
-    `[github-mcp-via-github-app] listening on http://localhost:${info.port}`,
+    `[github-mcp-via-github-app] listening on http://${info.address}:${info.port}`,
   );
   console.log(`  app_id: ${APP_ID}`);
   if (CLIENT_ID) console.log(`  client_id: ${CLIENT_ID}`);
   console.log(`  target: ${describeTarget(TARGET)}`);
   console.log(`  upstream: ${UPSTREAM_URL}`);
+  console.log(
+    `  auth: ${API_KEY ? `required (${API_KEY_HEADER} header)` : "disabled"}`,
+  );
+  if (!API_KEY && HOST !== "127.0.0.1" && HOST !== "localhost") {
+    console.warn(
+      `  WARNING: bound to ${HOST} without API_KEY — anyone reaching this port can use your GitHub App token`,
+    );
+  }
 });
